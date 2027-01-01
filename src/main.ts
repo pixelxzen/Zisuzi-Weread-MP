@@ -682,7 +682,8 @@ export default class WereadMpCatcher extends Plugin {
       name: '诊断：登录态 + 公众号接口（分清过期/被限）',
       callback: async () => {
         const ck = normalizeCookie(this.settings.cookie || '');
-        const probe = await probeAccess(this.http, ck);
+        const probeBookId = this.settings.accounts[0]?.bookId || this.settings.shelfAccounts[0]?.bookId || 'mpbook';
+        const probe = await probeAccess(this.http, ck, probeBookId);
         const tag =
           probe.verdict === 'ok'
             ? '正常'
@@ -2179,7 +2180,8 @@ export default class WereadMpCatcher extends Plugin {
       return null;
     }
 
-    const probe = await probeAccess(this.http, ck).catch(() => null);
+    const probeBookId = this.settings.accounts[0]?.bookId || this.settings.shelfAccounts[0]?.bookId || 'mpbook';
+    const probe = await probeAccess(this.http, ck, probeBookId).catch(() => null);
     if (!probe) {
       this.settings.webLoginOk = false;
       this.settings.webLoginVerdict = 'unknown';

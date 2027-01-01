@@ -144,3 +144,64 @@ test('列表 200 正常解析且带正确 Referer', async () => {
   assert.equal(seenHeaders.Referer, 'https://weread.qq.com/');
   assert.ok(String(seenHeaders.Cookie).includes('wr_vid=1'));
 });
+
+test('probeAccess 占位 bookId 返回 -2003 时回退 /web/shelf/sync 验证登录态', async () => {
+  const urls = [];
+  const http = async (url) => {
+    urls.push(url);
+    if (url.includes('/web/user')) {
+      return { status: 200, text: JSON.stringify({ name: '测试用户', userVid: 12345 }) };
+    }
+    if (url.includes('/web/mp/articles?bookId=mpbook')) {
+      return { status: 200, text: JSON.stringify({ errCode: -2003, errMsg: '参数格式错误' }) };
+    }
+    if (url.includes('/web/shelf/sync')) {
+      return { status: 200, text: JSON.stringify({ books: [] }) };
+    }
+    return { status: 404, text: '' };
+  };
+  const ck = 'wr_vid=12345; wr_skey=abc; wr_rt=def; wr_gid=ghi';
+  const probe = await wr.probeAccess(http, ck);
+  assert.equal(probe.verdict, 'ok');
+  assert.equal(probe.listOk, true);
+  assert.equal(probe.listCode, 0);
+  assert.ok(urls.some((u) => u.includes('/web/shelf/sync?synckey=0')));
+});
+
+test('probeAccess 遇 -2003 回退书架接口返回 -2010 时仍判 expired', async () => {
+  const http = async (url) => {
+    if (url.includes('/web/user')) {
+      return { status: 200, text: JSON.stringify({ name: '测试用户', userVid: 12345 }) };
+    }
+    if (url.includes('/web/mp/articles')) {
+      return { status: 200, text: JSON.stringify({ errCode: -2003, errMsg: '参数格式错误' }) };
+    }
+    if (url.includes('/web/shelf/sync')) {
+      return { status: 200, text: JSON.stringify({ errCode: -2010, errMsg: '会话过期' }) };
+    }
+    return { status: 404, text: '' };
+  };
+  const ck = 'wr_vid=12345; wr_skey=abc; wr_rt=def; wr_gid=ghi';
+  const probe = await wr.probeAccess(http, ck);
+  assert.equal(probe.verdict, 'expired');
+  assert.equal(probe.listCode, -2010);
+});
+
+test('probeAccess 传入真实公众号 bookId 时直接探测该账号', async () => {
+  const urls = [];
+  const http = async (url) => {
+    urls.push(url);
+    if (url.includes('/web/user')) {
+      return { status: 200, text: JSON.stringify({ name: '测试用户', userVid: 12345 }) };
+    }
+    if (url.includes('/web/mp/articles?bookId=MP_WXS_123456')) {
+      return { status: 200, text: JSON.stringify({ reviews: [] }) };
+    }
+    return { status: 404, text: '' };
+  };
+  const ck = 'wr_vid=12345; wr_skey=abc; wr_rt=def; wr_gid=ghi';
+  const probe = await wr.probeAccess(http, ck, 'MP_WXS_123456');
+  assert.equal(probe.verdict, 'ok');
+  assert.equal(probe.listOk, true);
+  assert.ok(!urls.some((u) => u.includes('/web/shelf/sync')));
+});
