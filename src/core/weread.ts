@@ -285,6 +285,38 @@ export async function probeAccess(http: HttpFn, cookie: string, bookId = 'mpbook
     out.hint = `会话过期 (${out.listCode})，重新扫码`;
     return out;
   }
+  // 服务端对占位 bookId（如 'mpbook'）返回 -2003（参数格式错误）时，不代表登录失效；
+  // 回退书架接口做登录态复核，避免扫码后有效会话被误判为过期。
+  if (out.listCode === -2003) {
+    try {
+      const sr = await http('https://weread.qq.com/web/shelf/sync?synckey=0', baseHeaders(norm));
+      if (sr.status === 200) {
+        const sj = parseJson(sr.text);
+        const sraw = isObj(sj) ? (sj.errCode ?? sj.errcode) : undefined;
+        const scode = typeof sraw === 'number' ? sraw : 0;
+        if (scode === 0) {
+          out.listCode = 0;
+          out.listOk = true;
+          out.verdict = 'ok';
+          out.hint = '登录态正常（占位 bookId 返回 -2003，已通过书架接口确认）';
+          return out;
+        }
+        out.listCode = scode;
+        if (scode === -2010 || scode === -2012) {
+          out.verdict = 'expired';
+          out.hint = `会话过期 (${scode})，重新扫码`;
+          return out;
+        }
+        if (scode === -2041) {
+          out.verdict = 'restricted';
+          out.hint = '登录态有效（能看到账号昵称），但公众号接口对该账号受限：手机 App 打开一次公众号，或等数小时冷却；换账号也能绕开';
+          return out;
+        }
+      }
+    } catch {
+      // 保持原 -2003 结论交由下方兜底提示
+    }
+  }
   out.hint = `列表接口返回 ${out.listCode}，未知错误，先看 errLog`;
   return out;
 }
